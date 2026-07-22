@@ -17,23 +17,40 @@
 </head>
 <body>
 <div class="pad">
-  <iframe
+  <iframe id="board"
     src="https://script.google.com/macros/s/AKfycbyKbIb0U0uiWxPvYBjUoOmNaExcrXUxelgqXNqcDsm5TlmPrfo_jPIujZAJ5SqrjYCH/exec"
     title="Trip & Roxie carpool board" allow="fullscreen *" allowfullscreen></iframe>
 </div>
 <script>
 'use strict';
-// The board posts {t:'board-tap'} on every tap. On touch devices, the first
-// tap's user activation (which propagates up from the iframe) lets this page
-// enter real fullscreen, hiding Safari/Chrome mobile toolbars. If the guest
-// later swipes out of fullscreen, stay out — don't fight them.
+// Google's wrapper reports unreliable dimensions to the embedded board, so
+// this page is the source of truth: it posts {t:'viewport', w, h} into the
+// frame on load, resize, rotation, and fullscreen changes (and whenever the
+// board says hello). The board posts {t:'board-tap'} on every tap: on touch
+// devices the first tap's user activation (which propagates up from the
+// iframe) lets this page enter real fullscreen, hiding mobile browser
+// toolbars. If the guest later swipes out of fullscreen, stay out.
+var frame = document.getElementById('board');
+var boardWin = null; // the board's own window, captured from its messages
+function sendViewport() {
+  var r = frame.getBoundingClientRect();
+  var target = boardWin || frame.contentWindow;
+  try { target.postMessage({ t: 'viewport', w: r.width, h: r.height }, '*'); } catch (e) {}
+}
+frame.addEventListener('load', sendViewport);
+window.addEventListener('resize', sendViewport);
+window.addEventListener('orientationchange', function () { setTimeout(sendViewport, 300); });
+if (window.visualViewport) window.visualViewport.addEventListener('resize', sendViewport);
+
 var armed = true;
 var touchy = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
 window.addEventListener('message', function (e) {
-  if (!armed || !touchy) return;
-  if (!e.data || e.data.t !== 'board-tap') return;
+  if (!e.data) return;
   if (e.origin.indexOf('googleusercontent.com') === -1 &&
       e.origin.indexOf('script.google.com') === -1) return;
+  if (e.data.t === 'board-hello' || e.data.t === 'board-tap') boardWin = e.source;
+  if (e.data.t === 'board-hello') { sendViewport(); return; }
+  if (e.data.t !== 'board-tap' || !armed || !touchy) return;
   if (document.fullscreenElement || document.webkitFullscreenElement) return;
   var el = document.documentElement;
   try {
@@ -52,10 +69,12 @@ var fsArmedOnce = false;
 document.addEventListener('fullscreenchange', function () {
   if (document.fullscreenElement) fsArmedOnce = true;
   if (fsArmedOnce) onFsChange();
+  setTimeout(sendViewport, 100);
 });
 document.addEventListener('webkitfullscreenchange', function () {
   if (document.webkitFullscreenElement) fsArmedOnce = true;
   if (fsArmedOnce) onFsChange();
+  setTimeout(sendViewport, 100);
 });
 </script>
 </body>
