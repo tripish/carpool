@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#233829">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Carpool">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Trip &amp; Roxie — Carpool Board</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚗</text></svg>">
 <style>
@@ -70,7 +75,12 @@ window.addEventListener('message', function (e) {
 
 /* ---------- fullscreen: first landscape tap, caught in this frame ---------- */
 var fsDone = false;
-var fsSupported = !!(document.documentElement.requestFullscreen ||
+// iPhone Safari has no element-fullscreen API (video only) — never arm there,
+// even if a future iOS exposes the function but keeps it broken. iPad and
+// Android support it properly.
+var isIPhone = /iPhone|iPod/.test(navigator.userAgent);
+var fsSupported = !isIPhone &&
+                  !!(document.documentElement.requestFullscreen ||
                      document.documentElement.webkitRequestFullscreen) &&
                   (document.fullscreenEnabled !== false);
 function isFs() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
