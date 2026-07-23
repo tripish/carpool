@@ -58,7 +58,7 @@ window.addEventListener('message', function (e) {
   if (e.origin.indexOf('googleusercontent.com') === -1 &&
       e.origin.indexOf('script.google.com') === -1) return;
   if (e.data.t === 'board-hello' || e.data.t === 'board-tap') boardWin = e.source;
-  if (e.data.t === 'board-hello') { hideCover(); sendViewport(); }
+  if (e.data.t === 'board-hello') { if (!lastW) noteSize(); hideCover(); sendViewport(); }
 });
 
 /* ---------- fullscreen: first landscape tap, caught in this frame ---------- */
