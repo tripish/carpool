@@ -37,10 +37,32 @@ function sendViewport() {
   var target = boardWin || frame.contentWindow;
   try { target.postMessage({ t: 'viewport', w: r.width, h: r.height }, '*'); } catch (e) {}
 }
-frame.addEventListener('load', sendViewport);
+frame.addEventListener('load', function () { noteSize(); sendViewport(); });
 window.addEventListener('resize', sendViewport);
 window.addEventListener('orientationchange', function () { setTimeout(sendViewport, 300); });
 if (window.visualViewport) window.visualViewport.addEventListener('resize', sendViewport);
+
+// Google's wrapper sizes the board frame once at ITS load and ignores later
+// viewport changes — after a rotation or a big width change the board would
+// stay clipped at the old width. Remount the frame so the wrapper lays out
+// fresh. Width-only test on purpose: entering/leaving fullscreen only
+// changes height and must NOT trigger a reload.
+var lastW = 0;
+function noteSize() { lastW = frame.getBoundingClientRect().width; }
+var remountT;
+function maybeRemount() {
+  clearTimeout(remountT);
+  remountT = setTimeout(function () {
+    var w = frame.getBoundingClientRect().width;
+    if (lastW && Math.abs(w - lastW) > 120) {
+      lastW = w;
+      boardWin = null;
+      frame.src = frame.src;
+    }
+  }, 350);
+}
+window.addEventListener('resize', maybeRemount);
+window.addEventListener('orientationchange', maybeRemount);
 
 var armed = true;
 var touchy = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
