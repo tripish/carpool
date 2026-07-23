@@ -3,16 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#233829">
 <title>Trip &amp; Roxie — Carpool Board</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚗</text></svg>">
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #fffdf8; }
   .pad {
-    position: fixed; inset: 0; background: #fff;
-    padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right);
+    position: fixed; inset: 0; background: #fffdf8;
+    padding-left: max(0px, calc(env(safe-area-inset-left) - 12px));
+    padding-right: max(0px, calc(env(safe-area-inset-right) - 12px));
   }
   iframe { display: block; border: 0; width: 100%; height: 100%; }
+  #cover {
+    position: fixed; inset: 0; background: #fffdf8; z-index: 30;
+    opacity: 0; pointer-events: none; transition: opacity .15s ease;
+  }
+  #cover.on { opacity: 1; pointer-events: auto; }
+  #fsCatch { position: fixed; inset: 0; z-index: 20; display: none; background: transparent; }
 </style>
 </head>
 <body>
@@ -21,59 +28,49 @@
     src="https://script.google.com/macros/s/AKfycbyKbIb0U0uiWxPvYBjUoOmNaExcrXUxelgqXNqcDsm5TlmPrfo_jPIujZAJ5SqrjYCH/exec"
     title="Trip & Roxie carpool board" allow="fullscreen *" allowfullscreen></iframe>
 </div>
+<div id="cover"></div>
+<div id="fsCatch"></div>
 <script>
 'use strict';
-// Google's wrapper reports unreliable dimensions to the embedded board, so
-// this page is the source of truth: it posts {t:'viewport', w, h} into the
-// frame on load, resize, rotation, and fullscreen changes (and whenever the
-// board says hello). The board posts {t:'board-tap'} on every tap: on touch
-// devices the first tap's user activation (which propagates up from the
-// iframe) lets this page enter real fullscreen, hiding mobile browser
-// toolbars. If the guest later swipes out of fullscreen, stay out.
+// This page is the source of truth for the board's real viewport (Google's
+// wrapper reports bogus dimensions to the embedded frame) and the only frame
+// that can reliably enter fullscreen on iOS: Safari does not propagate a
+// tap's user activation across cross-origin frames, so the first landscape
+// tap is caught HERE by a transparent one-time layer, spent on hiding the
+// browser toolbars, then the layer is gone for good.
 var frame = document.getElementById('board');
-var boardWin = null; // the board's own window, captured from its messages
+var cover = document.getElementById('cover');
+var fsCatch = document.getElementById('fsCatch');
+var boardWin = null;
+var touchy = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+
 function sendViewport() {
   var r = frame.getBoundingClientRect();
   var target = boardWin || frame.contentWindow;
   try { target.postMessage({ t: 'viewport', w: r.width, h: r.height }, '*'); } catch (e) {}
 }
-frame.addEventListener('load', function () { noteSize(); sendViewport(); });
 window.addEventListener('resize', sendViewport);
 window.addEventListener('orientationchange', function () { setTimeout(sendViewport, 300); });
 if (window.visualViewport) window.visualViewport.addEventListener('resize', sendViewport);
 
-// Google's wrapper sizes the board frame once at ITS load and ignores later
-// viewport changes — after a rotation or a big width change the board would
-// stay clipped at the old width. Remount the frame so the wrapper lays out
-// fresh. Width-only test on purpose: entering/leaving fullscreen only
-// changes height and must NOT trigger a reload.
-var lastW = 0;
-function noteSize() { lastW = frame.getBoundingClientRect().width; }
-var remountT;
-function maybeRemount() {
-  clearTimeout(remountT);
-  remountT = setTimeout(function () {
-    var w = frame.getBoundingClientRect().width;
-    if (lastW && Math.abs(w - lastW) > 120) {
-      lastW = w;
-      boardWin = null;
-      frame.src = frame.src;
-    }
-  }, 350);
-}
-window.addEventListener('resize', maybeRemount);
-window.addEventListener('orientationchange', maybeRemount);
-
-var armed = true;
-var touchy = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
 window.addEventListener('message', function (e) {
   if (!e.data) return;
   if (e.origin.indexOf('googleusercontent.com') === -1 &&
       e.origin.indexOf('script.google.com') === -1) return;
   if (e.data.t === 'board-hello' || e.data.t === 'board-tap') boardWin = e.source;
-  if (e.data.t === 'board-hello') { sendViewport(); return; }
-  if (e.data.t !== 'board-tap' || !armed || !touchy) return;
-  if (document.fullscreenElement || document.webkitFullscreenElement) return;
+  if (e.data.t === 'board-hello') { hideCover(); sendViewport(); }
+});
+
+/* ---------- fullscreen: first landscape tap, caught in this frame ---------- */
+var fsDone = false;
+function isFs() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+function armFsCatch() {
+  var landscape = window.innerWidth > window.innerHeight;
+  fsCatch.style.display = (touchy && landscape && !fsDone && !isFs()) ? 'block' : 'none';
+}
+fsCatch.addEventListener('pointerup', function () {
+  fsDone = true;
+  fsCatch.style.display = 'none';
   var el = document.documentElement;
   try {
     var req = el.requestFullscreen || el.webkitRequestFullscreen;
@@ -83,21 +80,41 @@ window.addEventListener('message', function (e) {
     }
   } catch (err) {}
 });
-function onFsChange() {
-  var fs = document.fullscreenElement || document.webkitFullscreenElement;
-  if (!fs) armed = false;
+window.addEventListener('resize', armFsCatch);
+window.addEventListener('orientationchange', function () { setTimeout(armFsCatch, 350); });
+document.addEventListener('fullscreenchange', function () { armFsCatch(); setTimeout(sendViewport, 100); });
+document.addEventListener('webkitfullscreenchange', function () { armFsCatch(); setTimeout(sendViewport, 100); });
+
+/* ---------- remount on real width change ----------
+   Google's wrapper freezes the board frame's width at its own load time, so
+   after a rotation the board would stay clipped at the old width. Wait until
+   the size has SETTLED (two agreeing reads) so mid-rotation widths are never
+   captured, cover the reload with a matching cream blink, and never remount
+   for height-only changes (fullscreen enter/exit). */
+var lastW = 0;
+function noteSize() { lastW = frame.getBoundingClientRect().width; }
+var settleT = null;
+function scheduleRemountCheck() {
+  clearTimeout(settleT);
+  var w1 = frame.getBoundingClientRect().width;
+  settleT = setTimeout(function () {
+    var w2 = frame.getBoundingClientRect().width;
+    if (Math.abs(w2 - w1) > 4) { scheduleRemountCheck(); return; }
+    if (lastW && Math.abs(w2 - lastW) > 120) {
+      lastW = w2;
+      boardWin = null;
+      cover.classList.add('on');
+      frame.src = frame.src;
+      setTimeout(hideCover, 4000);
+    }
+  }, 250);
 }
-var fsArmedOnce = false;
-document.addEventListener('fullscreenchange', function () {
-  if (document.fullscreenElement) fsArmedOnce = true;
-  if (fsArmedOnce) onFsChange();
-  setTimeout(sendViewport, 100);
-});
-document.addEventListener('webkitfullscreenchange', function () {
-  if (document.webkitFullscreenElement) fsArmedOnce = true;
-  if (fsArmedOnce) onFsChange();
-  setTimeout(sendViewport, 100);
-});
+window.addEventListener('resize', scheduleRemountCheck);
+window.addEventListener('orientationchange', scheduleRemountCheck);
+function hideCover() { cover.classList.remove('on'); }
+frame.addEventListener('load', function () { noteSize(); sendViewport(); setTimeout(hideCover, 700); });
+
+armFsCatch();
 </script>
 </body>
 </html>
